@@ -3,3 +3,5 @@ highspy
 numpy
 pandas
 matplotlib
+truststore
+certifi
