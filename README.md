@@ -1,40 +1,55 @@
-# Microgrid dispatch v1 (Pyomo + HiGHS)
+# Microgrid dispatch and sizing (Pyomo + HiGHS)
 
-24-hour least-cost dispatch of a small site with an unreliable grid, a diesel generator,
-solar PV and a battery. Linear program, solved with HiGHS.
+Least-cost operation and sizing of a small site with an unreliable grid, a diesel generator,
+solar PV and a battery. Both models are linear programs solved with HiGHS.
 
-**All inputs are placeholders** (synthetic load, PV curve, outage pattern, tariff, diesel price).
-The model structure is real; the numbers are not. Replace them with measured data before
-drawing any conclusion.
+**All inputs are placeholders** (synthetic load, PV curve, outage pattern, tariff, diesel price,
+equipment costs). The model structure is real; the numbers are not. Replace them with measured
+data and real quotes before drawing any conclusion.
 
-## Files
-- `microgrid_dispatch.py`: the model (variables, constraints, objective, solve, checks)
-- `run_scenarios.py`: size sweep plus plots
-- `sweep_results.csv`, `dispatch_day.csv`: raw results
-- `saving_heatmap.png`, `dispatch_day.png`: figures
+## Versions
+- **v1, dispatch** (`microgrid_dispatch.py`, `run_scenarios.py`): sizes are fixed inputs; the model
+  decides hourly operation. Operating cost only, so it cannot say what size to buy.
+- **v2, sizing** (`microgrid_sizing.py`, `verify_sizing.py`, `run_sensitivity.py`): PV (kWp) and
+  battery (kWh) are decision variables with annualised purchase costs. Still an LP, because
+  capacity only multiplies fixed numbers (PV availability, C-rate, SOC fractions).
 
 ## Run
-    pip install pyomo highspy numpy pandas matplotlib
-    python microgrid_dispatch.py
-    python run_scenarios.py
+    pip install -r requirements.txt
+    python microgrid_dispatch.py     # v1 baseline vs fixed PV + battery
+    python run_scenarios.py          # v1 size sweep and plots
+    python microgrid_sizing.py       # v2 optimal sizing
+    python verify_sizing.py          # independent checks of v2
+    python run_sensitivity.py        # v2 sensitivity to diesel price and capex
 
-## Model in one paragraph
-For each hour: grid + diesel + PV + battery discharge + unserved = load + battery charge.
-Grid is limited by outages and a connection cap, PV by availability (the rest is curtailed),
-battery by power rating, state-of-charge limits and charge/discharge efficiency, and it must
-end the day at least as full as it started. Objective: minimise grid cost + diesel cost +
-battery wear + a large penalty on unserved energy.
+## v2 formulation
+    minimise   operating cost of the day  +  (annualised PV and battery capex) / 365
+    where annualised capex = cost x CRF(rate, life),  CRF = r(1+r)^n / ((1+r)^n - 1)
 
-## Known limitations (this is why v1 is not a design tool)
-1. **Operating cost only.** PV and battery capacity are fixed inputs with no purchase cost, so
-   the heatmap always says "bigger is better". It does not tell you the right size.
-2. Diesel uses a constant litres/kWh. Real generators are inefficient at part load.
-3. One day, perfect foresight of load, PV and outages. Real operation is uncertain.
-4. No generator start-up cost or minimum load (would need binary variables, so a MILP).
+## How v2 is verified
+1. With zero investment allowed, v2 reproduces v1's baseline cost exactly.
+2. v1 re-evaluated at v2's optimal sizes reproduces v2's total cost.
+3. v2's optimum is never worse than a brute-force grid of fixed sizes solved with v1.
+4. Absurd capex -> buys nothing. Free capex -> buys up to the site limits.
+5. Cheaper PV never leads to less PV.
+
+## Reading the sensitivity plot
+Optimal sizes change in **steps**, not smoothly. That is normal for an LP: the optimum sits at
+a vertex of the feasible region, and as prices move it jumps to the next vertex. Under the
+placeholder costs a battery only appears when diesel is dear or storage is cheap.
+
+## Known limitations
+1. **One representative day.** The same day is assumed to repeat 365 times. Seasons, rainy-season
+   solar, and varying outage patterns are not captured, so battery and PV sizes are likely biased.
+2. Perfect foresight of load, PV and outages. Real operation is uncertain.
+3. Diesel uses a constant litres/kWh; real generators are inefficient at part load, and there
+   is no generator start-up cost or minimum load (that would need binary variables: a MILP).
+4. Capex is linear in size with no fixed costs, inverter replacement, O&M or battery
+   degradation beyond a small wear term.
 5. Synthetic data throughout.
 
 ## Next steps
-1. Add annualised capex and make PV and battery size decision variables (still an LP).
-2. Replace the synthetic profiles with real hourly data (PVGIS for solar, a measured load).
+1. Replace synthetic profiles with real hourly data (PVGIS for solar, a measured load).
+2. Use several representative days (seasons) instead of one.
 3. Add generator minimum load and start-up (MILP).
 4. Add scenarios for uncertain solar and outages (stochastic programming).
